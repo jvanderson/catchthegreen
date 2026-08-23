@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Catch the Green — Beacon</title>
+<style>
+  :root{
+    --blue:#3B86F2; --green:#5BCC3E; --green-lt:#77D860; --amber:#e8913a;
+    --navy:#1B2A4A; --red:#DC2626;
+    --s50:#F8FAFC; --s100:#F1F5F9; --s200:#E2E8F0; --s300:#CBD5E1;
+    --s400:#94A3B8; --s500:#64748B; --s700:#334155;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--s50); color:var(--s700);
+    /* system stack only — no webfont, so this works on dead conference wifi */
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,
+                "Helvetica Neue",Arial,sans-serif;
+    font-size:16px; line-height:1.5;
+    display:flex; flex-direction:column; align-items:center;
+    overflow:hidden; touch-action:manipulation; user-select:none;
+  }
+  header{
+    width:100%; max-width:520px; padding:14px 16px 6px;
+    display:flex; align-items:center; gap:12px; flex:0 0 auto;
+  }
+  header img{height:20px; width:auto; display:block}
+  header span{
+    font-size:12px; font-weight:500; color:var(--s400);
+    letter-spacing:.04em; text-transform:uppercase; white-space:nowrap;
+  }
+
+  #stage{
+    flex:1 1 auto; width:100%; max-width:520px; padding:0 16px 16px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:4px; position:relative; cursor:pointer; min-height:0;
+  }
+
+  /* ---------- score strip (above the dial) ---------- */
+  #strip{
+    width:100%; max-width:320px; display:flex; align-items:flex-end;
+    justify-content:space-between; gap:12px; padding:0 4px 6px;
+  }
+  #scoreBox{text-align:left}
+  #score{
+    font-size:38px; font-weight:700; color:var(--navy); line-height:1;
+    font-variant-numeric:tabular-nums; letter-spacing:-.02em;
+  }
+  .lbl{
+    font-size:11px; font-weight:500; letter-spacing:.07em;
+    text-transform:uppercase; color:var(--s400); display:block; margin-top:2px;
+  }
+  #streakBox{text-align:center}
+  #streakN{font-size:20px; font-weight:600; color:var(--navy); line-height:1.2; font-variant-numeric:tabular-nums}
+  #livesBox{text-align:right}
+  #pips{display:flex; gap:6px; justify-content:flex-end; height:20px; align-items:center}
+  .pip{
+    width:15px; height:15px; border-radius:50%;
+    background:var(--green); box-shadow:0 0 0 2px rgba(91,204,62,.22);
+    transition:background .25s ease, box-shadow .25s ease, transform .25s ease;
+  }
+  .pip.gone{background:var(--s200); box-shadow:none; transform:scale(.7)}
+  .pip.dying{background:var(--red); box-shadow:0 0 0 4px rgba(220,38,38,.3)}
+
+  /* ---------- dial ---------- */
+  #ringWrap{position:relative; width:min(70vw,272px); aspect-ratio:1; flex:0 0 auto}
+  svg{width:100%; height:100%; display:block; overflow:visible}
+  .seg{fill:none; stroke-linecap:butt}
+  #hand{stroke:var(--s500); stroke-width:1.5; stroke-linecap:round}
+  #handDot{fill:var(--navy)}
+  #ringGlow{
+    position:absolute; inset:-5%; border-radius:50%; pointer-events:none;
+    opacity:0; transition:opacity .35s ease;
+  }
+  #ringGlow.hit{opacity:1; box-shadow:0 0 0 6px rgba(91,204,62,.30)}
+  #ringGlow.miss{opacity:1; box-shadow:0 0 0 6px rgba(220,38,38,.32)}
+  #mark{
+    position:absolute; inset:0; display:flex; align-items:center;
+    justify-content:center; pointer-events:none;
+  }
+  #mark img{
+    width:58%; height:auto; display:block;
+    transition:transform .22s cubic-bezier(.34,1.56,.64,1);
+  }
+  #mark img.pop{transform:scale(1.14)}
+
+  /* ---------- feedback ---------- */
+  #fbWrap{height:52px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px}
+  #feedback{
+    font-size:17px; font-weight:700; letter-spacing:.03em;
+    text-transform:uppercase; color:var(--s300); transition:color .15s ease;
+  }
+  #feedback.good,#feedback.perfect{color:var(--green)}
+  #feedback.warn{color:var(--amber)}
+  #feedback.bad{color:var(--red)}
+  #delay{font-size:13px; font-weight:500; color:var(--s500); font-variant-numeric:tabular-nums; height:19px}
+  #plus{
+    position:absolute; font-size:15px; font-weight:700; color:var(--green);
+    font-variant-numeric:tabular-nums; opacity:0; pointer-events:none;
+    transform:translateY(0); transition:opacity .5s ease, transform .5s ease;
+  }
+  #plus.show{opacity:1; transform:translateY(-22px)}
+
+  /* ---------- platoon ---------- */
+  #platoon{
+    width:min(70vw,272px); height:8px; border-radius:4px;
+    background:var(--s100); position:relative; overflow:hidden; flex:0 0 auto;
+  }
+  #platoon i{
+    position:absolute; top:1px; width:15px; height:6px; border-radius:3px;
+    background:var(--s300); left:-20px;
+  }
+  #platoon.flow i{background:var(--green-lt); animation:stream .85s linear forwards}
+  @keyframes stream{from{left:-20px} to{left:100%}}
+
+  /* ---------- meters ---------- */
+  #meters{
+    display:flex; justify-content:center; gap:28px; padding-top:10px;
+    font-variant-numeric:tabular-nums;
+  }
+  .meter{text-align:center}
+  .meter b{display:block; font-size:16px; font-weight:600; color:var(--navy)}
+
+  /* ---------- panels ---------- */
+  #panel{width:100%; max-width:340px; flex:0 0 auto}
+  .panel{display:none}
+  .panel.on{display:block}
+
+  .card{
+    background:#fff; border-radius:16px; padding:20px;
+    box-shadow:0 8px 24px rgba(15,23,42,.10); text-align:center;
+  }
+  h2{font-size:20px; line-height:1.3; font-weight:600; color:var(--navy); margin:0 0 6px}
+  p{margin:0 0 14px}
+  p.lede{color:var(--s500); font-size:14px}
+
+  button{
+    font-family:inherit; font-size:16px; font-weight:500; line-height:1;
+    height:44px; padding:0 20px; border-radius:8px; border:none;
+    background:var(--blue); color:#fff; cursor:pointer; width:100%;
+  }
+  button:active{background:#2f6ec4}
+  button.ghost{background:transparent; color:var(--blue); border:1px solid var(--s300)}
+  button.ghost:active{background:var(--s100)}
+  .btnRow{display:flex; gap:10px; margin-top:12px}
+
+  /* ---------- difficulty ---------- */
+  #diff{margin:0 0 16px}
+  #diffTop{
+    display:flex; justify-content:space-between; align-items:baseline;
+    margin-bottom:6px;
+  }
+  #diffTop b{font-size:14px; font-weight:600; color:var(--navy)}
+  input[type=range]{
+    -webkit-appearance:none; appearance:none; width:100%; height:28px;
+    background:transparent; margin:0; display:block;
+  }
+  input[type=range]::-webkit-slider-runnable-track{
+    height:6px; border-radius:3px; background:var(--s200);
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; appearance:none; width:24px; height:24px;
+    border-radius:50%; background:var(--blue); border:3px solid #fff;
+    box-shadow:0 2px 6px rgba(15,23,42,.25); margin-top:-9px;
+  }
+  input[type=range]::-moz-range-track{height:6px; border-radius:3px; background:var(--s200)}
+  input[type=range]::-moz-range-thumb{
+    width:22px; height:22px; border-radius:50%; background:var(--blue);
+    border:3px solid #fff; box-shadow:0 2px 6px rgba(15,23,42,.25);
+  }
+  input[type=range]:focus{outline:none}
+  input[type=range]:focus::-webkit-slider-thumb{box-shadow:0 0 0 4px rgba(232,145,58,.4)}
+  #ticks{
+    display:flex; justify-content:space-between;
+    font-size:11px; font-weight:500; letter-spacing:.05em;
+    text-transform:uppercase; color:var(--s400); margin-top:-2px;
+  }
+  #ticks span.on{color:var(--blue); font-weight:600}
+
+  #over table{width:100%; border-collapse:collapse; margin:0 0 6px}
+  #over td{padding:7px 0; font-size:14px; text-align:left; border-bottom:1px solid var(--s200)}
+  #over td:last-child{text-align:right; font-weight:600; color:var(--navy); font-variant-numeric:tabular-nums}
+  #over tr:last-child td{border-bottom:none}
+
+  #pauseBig{font-size:26px; font-weight:700; color:var(--red); margin:0 0 2px; letter-spacing:.02em}
+  #pauseLives{font-size:15px; font-weight:600; color:var(--navy); margin:0 0 14px}
+
+  footer{
+    width:100%; max-width:520px; padding:0 16px 14px; flex:0 0 auto;
+    font-size:11px; font-weight:500; color:var(--s400); text-align:center;
+  }
+  .hidden{display:none !important}
+  .dim{opacity:.45; transition:opacity .3s ease}
+</style>
+</head>
+<body>
+
+<header>
+  <span>Catch the Green</span>
+</header>
+
+<div id="stage">
+
+  <!-- score / streak / lives -->
+  <div id="strip">
+    <div id="scoreBox">
+      <div id="score">0</div>
+      <span class="lbl">Points</span>
+    </div>
+    <div id="streakBox">
+      <div id="streakN">0</div>
+      <span class="lbl">Streak</span>
+    </div>
+    <div id="livesBox">
+      <div id="pips"></div>
+      <span class="lbl">Lives left</span>
+    </div>
+  </div>
+
+  <!-- the dial -->
+  <div id="ringWrap">
+    <svg viewBox="0 0 300 300" aria-hidden="true">
+      <path class="seg" id="segRed"    stroke="#DC2626" stroke-width="22"></path>
+      <path class="seg" id="segGreen"  stroke="#5BCC3E" stroke-width="22"></path>
+      <path class="seg" id="segYellow" stroke="#e8913a" stroke-width="22"></path>
+      <line id="hand" x1="150" y1="150" x2="150" y2="34"></line>
+      <circle id="handDot" cx="150" cy="34" r="3.5"></circle>
+    </svg>
+    <div id="ringGlow"></div>
+    <div id="mark">
+      <img id="markImg" src="beacon-mark.png" alt="Beacon">
+    </div>
+  </div>
+
+  <div id="fbWrap">
+    <div id="feedback">Tap the moment it turns green</div>
+    <div id="delay"></div>
+    <div id="plus"></div>
+  </div>
+
+  <div id="platoon"><i style="animation-delay:0s"></i><i style="animation-delay:.07s"></i><i style="animation-delay:.14s"></i><i style="animation-delay:.21s"></i><i style="animation-delay:.28s"></i></div>
+
+  <div id="meters" class="dim">
+    <div class="meter"><b id="cycleV">–</b><span class="lbl">Cycle</span></div>
+    <div class="meter"><b id="splitV">–</b><span class="lbl">Green split</span></div>
+    <div class="meter"><b id="modeV">Medium</b><span class="lbl">Level</span></div>
+  </div>
+
+  <!-- swappable panel -->
+  <div id="panel">
+
+    <!-- ATTRACT -->
+    <div class="panel on" id="pAttract">
+      <div class="card">
+        <div id="diff">
+          <div id="diffTop"><span class="lbl" style="margin:0">Difficulty</span><b id="diffName">Medium</b></div>
+          <input type="range" id="diffRange" min="0" max="2" step="1" value="1" aria-label="Difficulty">
+          <div id="ticks"><span>Easy</span><span class="on">Medium</span><span>Hard</span></div>
+        </div>
+        <button id="playBtn">Click Here to Play</button>
+      </div>
+    </div>
+
+    <!-- PLAYING (nothing — the whole screen is the button) -->
+    <div class="panel" id="pPlay"></div>
+
+    <!-- PAUSED: life lost -->
+    <div class="panel" id="pPause">
+      <div class="card">
+        <div id="pauseBig">Ran the red</div>
+        <div id="pauseLives">2 lives left</div>
+        <button id="resumeBtn">Continue</button>
+      </div>
+    </div>
+
+    <!-- GAME OVER -->
+    <div class="panel" id="pOver">
+      <div class="card" id="over">
+        <h2>Out of lives</h2>
+        <p class="lede" id="overLine">You ran the red.</p>
+        <table>
+          <tr><td>Points</td><td id="fScore">0</td></tr>
+          <tr><td>Longest streak</td><td id="fStreak">0</td></tr>
+          <tr><td>Cycles survived</td><td id="fCycles">0</td></tr>
+          <tr><td>Best delay</td><td id="fBest">–</td></tr>
+          <tr><td id="fPBl">Personal best (Medium)</td><td id="fPB">0</td></tr>
+        </table>
+        <button id="againBtn">Run it again</button>
+        <div class="btnRow">
+          <button class="ghost" id="copyBtn">Copy result</button>
+          <button class="ghost" id="menuBtn">Change level</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<footer>Beacon · a thoughtful little instrument · cycle · split · offset</footer>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- best-effort persistence (never depended on) ---------- */
+  var store = {
+    get:function(k,d){ try{ var v=localStorage.getItem(k); return v===null?d:v; }catch(e){ return d; } },
+    set:function(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+  };
+
+  /* ---------- difficulty ---------- */
+  var LEVELS = [
+    { name:"Easy",   cycle:4400, green:0.36, cDecay:0.972, gDecay:0.968, minC:1600, minG:0.105 },
+    { name:"Medium", cycle:3200, green:0.26, cDecay:0.945, gDecay:0.935, minC:1000, minG:0.055 },
+    { name:"Hard",   cycle:2300, green:0.19, cDecay:0.922, gDecay:0.910, minC:720,  minG:0.038 }
+  ];
+  var YELLOW  = 0.075;   // dilemma zone, fixed
+  var PERFECT = 0.09;    // fraction into green that counts as zero delay
+  var LIVES   = 3;
+
+  var lvl = parseInt(store.get("beacon.ctg.level","1"),10);
+  if (isNaN(lvl) || lvl<0 || lvl>2) lvl = 1;
+
+  /* ---------- state ---------- */
+  var MODE = "attract";           // attract | play | pause | over
+  var S = null;
+
+  function fresh(){
+    var L = LEVELS[lvl];
+    return {
+      cycle:L.cycle, green:L.green, gStart:Math.random(),
+      t0:performance.now(), idx:0, tappedIdx:-1,
+      score:0, streak:0, bestStreak:0, cycles:0,
+      bestDelay:null, lives:LIVES
+    };
+  }
+
+  /* ---------- dom ---------- */
+  var $=function(id){ return document.getElementById(id); };
+  var stage=$("stage"), panel=$("panel");
+  var segRed=$("segRed"), segGreen=$("segGreen"), segYellow=$("segYellow");
+  var hand=$("hand"), handDot=$("handDot"), glow=$("ringGlow"), markImg=$("markImg");
+  var scoreEl=$("score"), streakEl=$("streakN"), pipsEl=$("pips");
+  var fbEl=$("feedback"), delayEl=$("delay"), plusEl=$("plus"), platoon=$("platoon");
+  var cycleV=$("cycleV"), splitV=$("splitV"), modeV=$("modeV"), meters=$("meters");
+  var panels={ attract:$("pAttract"), play:$("pPlay"), pause:$("pPause"), over:$("pOver") };
+
+  var CX=150, CY=150, R=116;
+  function polar(r,f){ var a=(f*360-90)*Math.PI/180; return [CX+r*Math.cos(a), CY+r*Math.sin(a)]; }
+  function arc(f0,span){
+    if (span<=0) return "";
+    if (span>=0.999) span=0.999;
+    var p0=polar(R,f0), p1=polar(R,f0+span), lg=span>0.5?1:0;
+    return "M "+p0[0].toFixed(2)+" "+p0[1].toFixed(2)+" A "+R+" "+R+" 0 "+lg+" 1 "+p1[0].toFixed(2)+" "+p1[1].toFixed(2);
+  }
+  function paintRing(){
+    var g=S.gStart, gs=S.green;
+    segGreen.setAttribute("d",  arc(g,gs));
+    segYellow.setAttribute("d", arc(g+gs,YELLOW));
+    segRed.setAttribute("d",    arc(g+gs+YELLOW, 1-gs-YELLOW));
+  }
+  function paintHand(f){
+    var t=polar(R+10,f);
+    hand.setAttribute("x2",t[0].toFixed(2));
+    hand.setAttribute("y2",t[1].toFixed(2));
+    handDot.setAttribute("cx",t[0].toFixed(2));
+    handDot.setAttribute("cy",t[1].toFixed(2));
+  }
+
+  function buildPips(){
+    pipsEl.innerHTML="";
+    for (var i=0;i<LIVES;i++){
+      var d=document.createElement("div");
+      d.className="pip"; d.dataset.i=i;
+      pipsEl.appendChild(d);
+    }
+  }
+  function paintPips(){
+    var n = S ? S.lives : LIVES;
+    var kids = pipsEl.children;
+    for (var i=0;i<kids.length;i++){
+      kids[i].className = "pip" + (i < n ? "" : " gone");
+    }
+  }
+  function killPip(){
+    var k = pipsEl.children[S.lives];      // the one just spent
+    if (!k) return;
+    k.className = "pip dying";
+    setTimeout(function(){ k.className="pip gone"; }, 420);
+  }
+
+  function paintHUD(){
+    scoreEl.textContent  = S.score.toLocaleString();
+    streakEl.textContent = S.streak;
+    cycleV.textContent   = (S.cycle/1000).toFixed(1)+"s";
+    splitV.textContent   = Math.round(S.green*100)+"%";
+    modeV.textContent    = LEVELS[lvl].name;
+    paintPips();
+  }
+
+  function show(mode){
+    MODE = mode;
+    for (var k in panels) panels[k].className = "panel" + (k===mode ? " on" : "");
+    meters.className = (mode==="play") ? "" : "dim";
+  }
+  function flash(c){ glow.className=c; setTimeout(function(){ glow.className=""; },340); }
+  function pop(){ markImg.className="pop"; setTimeout(function(){ markImg.className=""; },220); }
+  function say(t,c){ fbEl.textContent=t; fbEl.className=c||""; }
+  function showPlus(n){
+    plusEl.textContent="+"+n.toLocaleString();
+    plusEl.className="show";
+    setTimeout(function(){ plusEl.className=""; },520);
+  }
+  function stream(){ platoon.classList.remove("flow"); void platoon.offsetWidth; platoon.classList.add("flow"); }
+
+  /* ---------- loop ---------- */
+  var raf=null;
+  function frame(now){
+    if (MODE!=="play" && MODE!=="attract"){ raf=null; return; }
+    var el = now - S.t0;
+    var idx = Math.floor(el / S.cycle);
+
+    if (idx > S.idx){
+      if (MODE==="play" && S.tappedIdx < S.idx){
+        spend("Sat through the cycle");
+        if (MODE!=="play") return;              // paused or over — stop here
+      }
+      S.idx = idx;
+      if (MODE==="play") S.cycles++;
+      S.gStart = Math.random();                 // so it can't be metronomed
+      paintRing();
+    }
+    paintHand((el % S.cycle) / S.cycle);
+    raf = requestAnimationFrame(frame);
+  }
+  function run(){ cancelAnimationFrame(raf); raf=requestAnimationFrame(frame); }
+
+  /* ---------- gameplay ---------- */
+  function tap(){
+    if (MODE!=="play") return;
+    if (S.tappedIdx >= S.idx) return;           // one tap per cycle
+    S.tappedIdx = S.idx;
+
+    var f = ((performance.now() - S.t0) % S.cycle) / S.cycle;
+    var d = f - S.gStart; if (d<0) d+=1;
+
+    if (d < S.green){                            /* GREEN */
+      var frac = d / S.green, secs = d*S.cycle/1000;
+      var mult = 1 + Math.floor(S.streak/5);
+      var pts  = Math.max(5, Math.round(100*(1-frac))) * mult;
+
+      if (frac < PERFECT){ pts += 50; say("Zero delay","perfect"); }
+      else if (frac < 0.35) say("Good progression","good");
+      else if (frac < 0.75) say("Caught it","good");
+      else say("Caught the tail","good");
+
+      S.score += pts;
+      S.streak++;
+      if (S.streak > S.bestStreak) S.bestStreak = S.streak;
+      if (S.bestDelay===null || secs < S.bestDelay) S.bestDelay = secs;
+
+      delayEl.textContent = secs.toFixed(2)+" s delay" + (mult>1 ? "  ·  ×"+mult : "");
+      showPlus(pts); stream(); flash("hit"); pop();
+
+      var L = LEVELS[lvl];
+      S.cycle = Math.max(L.minC, S.cycle * L.cDecay);
+      S.green = Math.max(L.minG, S.green * L.gDecay);
+      paintHUD();
+
+    } else if (d < S.green + YELLOW){            /* DILEMMA ZONE */
+      S.streak = 0;
+      say("Dilemma zone","warn");
+      delayEl.textContent = "no credit — streak reset";
+      paintHUD();
+
+    } else {                                    /* RED */
+      spend("Ran the red");
+    }
+  }
+
+  function spend(reason){
+    S.lives--;
+    S.streak = 0;
+    killPip();
+    say(reason,"bad");
+    delayEl.textContent = "";
+    flash("miss");
+    scoreEl.textContent = S.score.toLocaleString();
+    streakEl.textContent = "0";
+
+    if (S.lives <= 0){ finish(reason); return; }
+
+    // pause and tell them where they stand
+    MODE = "pause";
+    cancelAnimationFrame(raf); raf=null;
+    $("pauseBig").textContent  = reason;
+    $("pauseLives").textContent = S.lives === 1 ? "1 life left" : S.lives+" lives left";
+    show("pause");
+  }
+
+  function resume(){
+    S.t0 = performance.now();
+    S.idx = 0; S.tappedIdx = -1;
+    S.gStart = Math.random();
+    paintRing();
+    say("Tap the moment it turns green","");
+    delayEl.textContent = "";
+    show("play");
+    run();
+  }
+
+  function begin(){
+    S = fresh();
+    buildPips(); paintPips();
+    paintRing(); paintHUD();
+    say("Tap the moment it turns green","");
+    delayEl.textContent = "";
+    show("play");
+    run();
+  }
+
+  function attract(){
+    S = fresh();
+    buildPips(); paintPips();
+    paintRing(); paintHUD();
+    say("Tap the moment it turns green","");
+    delayEl.textContent = "";
+    show("attract");
+    run();
+  }
+
+  function finish(reason){
+    MODE = "over";
+    cancelAnimationFrame(raf); raf=null;
+
+    var key = "beacon.ctg.best."+lvl;
+    var pb = parseInt(store.get(key,"0"),10) || 0;
+    if (S.score > pb){ pb = S.score; store.set(key, String(pb)); }
+
+    $("overLine").textContent = reason + ", and that was your last life.";
+    $("fScore").textContent   = S.score.toLocaleString();
+    $("fStreak").textContent  = S.bestStreak;
+    $("fCycles").textContent  = S.cycles;
+    $("fBest").textContent    = S.bestDelay===null ? "–" : S.bestDelay.toFixed(2)+" s";
+    $("fPBl").textContent     = "Personal best ("+LEVELS[lvl].name+")";
+    $("fPB").textContent      = pb.toLocaleString();
+    show("over");
+  }
+
+  /* ---------- difficulty control ---------- */
+  var range=$("diffRange"), diffName=$("diffName"), ticks=$("ticks").children;
+  function paintDiff(){
+    diffName.textContent = LEVELS[lvl].name;
+    modeV.textContent    = LEVELS[lvl].name;
+    for (var i=0;i<ticks.length;i++) ticks[i].className = (i===lvl ? "on" : "");
+  }
+  range.value = lvl;
+  paintDiff();
+  range.addEventListener("input", function(){
+    lvl = parseInt(range.value,10);
+    store.set("beacon.ctg.level", String(lvl));
+    paintDiff();
+    if (MODE==="attract") attract();            // re-spin at the new speed
+  });
+
+  /* ---------- wiring ---------- */
+  stage.addEventListener("pointerdown", function(e){
+    if (e.target.closest("button") || e.target.closest("#diff")) return;
+    e.preventDefault();
+    if (MODE==="play") tap();
+    else if (MODE==="pause") resume();
+  });
+  document.addEventListener("keydown", function(e){
+    if (e.code!=="Space" && e.code!=="Enter") return;
+    e.preventDefault();
+    if (MODE==="play") tap();
+    else if (MODE==="pause") resume();
+    else if (MODE==="attract" || MODE==="over") begin();
+  });
+  function bind(id, fn){
+    $(id).addEventListener("pointerdown", function(e){ e.preventDefault(); e.stopPropagation(); fn(); });
+  }
+  bind("playBtn",   begin);
+  bind("resumeBtn", resume);
+  bind("againBtn",  begin);
+  bind("menuBtn",   attract);
+  bind("copyBtn",   function(){
+    var txt = "Catch the Green ("+LEVELS[lvl].name+") — "+S.score.toLocaleString()+" pts · "+
+              S.bestStreak+"-cycle streak · best delay "+
+              (S.bestDelay===null ? "–" : S.bestDelay.toFixed(2)+"s")+"\nbeacon.dev";
+    var done=function(){ $("copyBtn").textContent="Copied"; setTimeout(function(){ $("copyBtn").textContent="Copy result"; },1600); };
+    try{
+      if (navigator.clipboard && navigator.clipboard.writeText)
+        navigator.clipboard.writeText(txt).then(done, function(){ fb(txt,done); });
+      else fb(txt,done);
+    }catch(err){ fb(txt,done); }
+  });
+  function fb(txt,done){
+    try{
+      var ta=document.createElement("textarea");
+      ta.value=txt; ta.style.position="fixed"; ta.style.opacity="0";
+      document.body.appendChild(ta); ta.select();
+      document.execCommand("copy"); document.body.removeChild(ta); done();
+    }catch(e){}
+  }
+
+  // dial spins from the moment the page opens
+  attract();
+})();
+</script>
+</body>
+</html>
